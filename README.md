@@ -10,33 +10,54 @@ for fuzzy matching and spelling correction.
 | Function | Algorithm | Time | Description |
 |---|---|---|---|
 | `levenshtein` | Wagner–Fischer DP | O(mn) | Insert/delete/substitute |
-| `damerau` | Optimal string alignment | O(mn) | + transposition of adjacent chars |
+| `levenshteinWith` | Wagner–Fischer DP | O(mn) | Levenshtein with custom `{ins,del,sub}` costs |
+| `optimalStringAlignment` | OSA DP | O(mn) | + adjacent transposition (restricted) |
+| `damerau` | OSA DP | O(mn) | Alias for `optimalStringAlignment` |
+| `damerauLevenshtein` | Lowrance–Wagner DP | O(mn) | True unrestricted Damerau–Levenshtein (a metric) |
+| `hamming` | Position compare | O(n) | Substitutions only; raises `Mismatch` on unequal lengths |
+| `lcsLength` / `lcs` | LCS DP | O(mn) | Longest common subsequence length / string |
 | `jaro` | Jaro | O(mn) | Similarity score ∈ [0,1] |
 | `jaroWinkler` | Jaro–Winkler | O(mn) | Boosts common prefix |
+| `similarity` | 1 − lev/maxlen | O(mn) | Normalized similarity ∈ [0,1] |
+| `withinK` | bounded Levenshtein | O(mn) | `true` iff `levenshtein ≤ k` |
 
 ## API sketch
 
 ```sml
-EditDist.levenshtein ("kitten", "sitting")    (* 3 *)
-EditDist.levenshtein ("", "abc")              (* 3 *)
-EditDist.levenshtein ("abc", "abc")           (* 0 *)
+EditDist.levenshtein ("kitten", "sitting")              (* 3 *)
+EditDist.levenshteinWith {ins=1,del=1,sub=2} ("abc","abd") (* 2 *)
 
-EditDist.damerau ("ca", "abc")               (* 2  — swap + insert *)
+EditDist.optimalStringAlignment ("CA", "ABC")           (* 3 *)
+EditDist.damerauLevenshtein ("CA", "ABC")               (* 2 — true DL *)
+EditDist.damerau ("ab", "ba")                            (* 1 — OSA alias *)
 
-EditDist.jaro ("MARTHA", "MARHTA")           (* ~0.944 *)
-EditDist.jaroWinkler ("MARTHA", "MARHTA")    (* ~0.961 *)
+EditDist.hamming ("karolin", "kathrin")                 (* 3 *)
+EditDist.lcsLength ("ABCBDAB", "BDCAB")                  (* 4 *)
+EditDist.lcs ("ABCBDAB", "BDCAB")                        (* e.g. "BCAB" *)
+
+EditDist.jaro ("MARTHA", "MARHTA")                       (* ~0.944 *)
+EditDist.jaroWinkler ("MARTHA", "MARHTA")                (* ~0.961 *)
+EditDist.similarity ("kitten", "sitting")                (* ~0.571 *)
+EditDist.withinK 3 ("kitten", "sitting")                 (* true *)
 
 (* Find dictionary words close to a query *)
-val hits = List.filter (fn w => EditDist.levenshtein ("recieve", w) <= 2) dict
+val hits = List.filter (fn w => EditDist.withinK 2 ("recieve", w)) dict
 ```
+
+## OSA vs Damerau–Levenshtein
+
+`optimalStringAlignment` (aliased as `damerau`) applies the restricted
+recurrence: a substring may be edited at most once, so it does **not** satisfy
+the triangle inequality. `damerauLevenshtein` uses the Lowrance–Wagner
+last-occurrence table for the *unrestricted* distance, which **is** a metric.
+They diverge on cases like `("CA","ABC")`: OSA = 3 (CA→A→AB→ABC) while DL = 2
+(CA→AC→ABC).
 
 ## Known limitations
 
-- `damerau` implements **optimal string alignment** (OSA), not the full
-  unrestricted Damerau–Levenshtein distance. OSA does not satisfy the triangle
-  inequality; use `levenshtein` when metric properties are required.
-- `jaro` / `jaroWinkler` are similarity scores (1.0 = identical); they are not
-  distances and do not satisfy the triangle inequality.
+- `jaro` / `jaroWinkler` / `similarity` are similarity scores (1.0 = identical),
+  not distances; they do not satisfy the triangle inequality.
+- `damerauLevenshtein` assumes an 8-bit (byte) alphabet internally.
 - All functions operate on byte strings (not Unicode codepoints); multi-byte
   UTF-8 sequences count as multiple "characters".
 
@@ -69,7 +90,8 @@ sml.pkg
 Makefile
 lib/github.com/sjqtentacles/sml-editdist/
   editdist.sig     EDITDIST signature
-  editdist.sml     levenshtein, damerau, jaro, jaroWinkler
+  editdist.sml     levenshtein(+costs), OSA/damerau, damerauLevenshtein,
+                   hamming, lcs, jaro, jaroWinkler, similarity, withinK
   editdist.mlb
 test/
   test.sml         known-pair assertion suite
