@@ -61,6 +61,31 @@ They diverge on cases like `("CA","ABC")`: OSA = 3 (CA→A→AB→ABC) while DL 
 - All functions operate on byte strings (not Unicode codepoints); multi-byte
   UTF-8 sequences count as multiple "characters".
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+runs the edit-distance variants, LCS, and the Jaro/Jaro-Winkler similarity
+family over a few representative string pairs (output is byte-identical under
+MLton and Poly/ML):
+
+```
+Edit distance demo
+  levenshtein(kitten,sitting) = 3
+  levenshtein(flaw,lawn) = 2
+  levenshtein(gumbo,gambol) = 2
+  levenshteinWith {ins=1,del=1,sub=2} (kitten,sitting) = 5
+  optimalStringAlignment (ca,abc) = 3
+  damerauLevenshtein (ca,abc)     = 2
+  hamming (karolin,kathrin) = 3
+  lcsLength (ABCBDAB,BDCABA) = 4
+  lcs (ABCBDAB,BDCABA)        = BCBA
+  jaro (martha,marhta)        = 0.9444
+  jaroWinkler (martha,marhta) = 0.9611
+  similarity (kitten,sitting) = 0.5714
+  withinK 2 (kitten,sitting) = false
+  withinK 3 (kitten,sitting) = true
+```
+
 ## Installing with smlpkg
 
 ```sh
