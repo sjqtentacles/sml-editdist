@@ -58,6 +58,8 @@ They diverge on cases like `("CA","ABC")`: OSA = 3 (CA→A→AB→ABC) while DL 
 - `jaro` / `jaroWinkler` / `similarity` are similarity scores (1.0 = identical),
   not distances; they do not satisfy the triangle inequality.
 - `damerauLevenshtein` assumes an 8-bit (byte) alphabet internally.
+- `damerauLevenshtein` and `lcs` keep a full table, so they need O(mn) memory;
+  the other DP functions need only O(min(m,n)).
 - All functions operate on byte strings (not Unicode codepoints); multi-byte
   UTF-8 sequences count as multiple "characters".
 
