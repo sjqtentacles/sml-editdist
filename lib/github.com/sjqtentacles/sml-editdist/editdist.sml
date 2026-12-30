@@ -6,33 +6,38 @@ struct
 
   fun chars s = String.explode s
 
-  (* Shared Wagner-Fischer DP parameterized by per-edit costs. Uses a vector of
-     the input characters for O(1) indexing. *)
+  (* Run f lo, f (lo + 1), ..., f hi. *)
+  fun for (lo, hi) f = if lo > hi then () else (f lo; for (lo + 1, hi) f)
+
+  (* The distance-only functions keep just the last one or two DP rows, each
+     indexed by the shorter string, so memory is O(min (m, n)). *)
+
+  (* Shared Wagner-Fischer DP parameterized by per-edit costs. *)
   fun dpDistance {ins, del, sub} (s, t) =
-    let
-      val a = Vector.fromList (chars s)
-      val b = Vector.fromList (chars t)
-      val m = Vector.length a
-      val n = Vector.length b
-      val dp = Array2.array (m + 1, n + 1, 0)
-      fun set (i, j, v) = Array2.update (dp, i, j, v)
-      fun get (i, j) = Array2.sub (dp, i, j)
-      val () = List.app (fn i => set (i, 0, i * del)) (List.tabulate (m + 1, fn i => i))
-      val () = List.app (fn j => set (0, j, j * ins)) (List.tabulate (n + 1, fn j => j))
-      val () =
-        List.app
-          (fn i =>
-             List.app
-               (fn j =>
+    if size t > size s then
+      (* the same table transposed: inserts and deletes trade places *)
+      dpDistance {ins = del, del = ins, sub = sub} (t, s)
+    else
+      let
+        val n = size t
+        fun row (prev, cur, i) =
+          if i > size s then Array.sub (prev, n)
+          else
+            let
+              val c = String.sub (s, i - 1)
+              val () = Array.update (cur, 0, i * del)
+              val () =
+                for (1, n) (fn j =>
                   let
-                    val same = Vector.sub (a, i - 1) = Vector.sub (b, j - 1)
-                    val cDel = get (i - 1, j) + del
-                    val cIns = get (i, j - 1) + ins
-                    val cSub = get (i - 1, j - 1) + (if same then 0 else sub)
-                  in set (i, j, Int.min (cDel, Int.min (cIns, cSub))) end)
-               (List.tabulate (n, fn j => j + 1)))
-          (List.tabulate (m, fn i => i + 1))
-    in get (m, n) end
+                    val same = c = String.sub (t, j - 1)
+                    val cDel = Array.sub (prev, j) + del
+                    val cIns = Array.sub (cur, j - 1) + ins
+                    val cSub = Array.sub (prev, j - 1) + (if same then 0 else sub)
+                  in
+                    Array.update (cur, j, Int.min (cDel, Int.min (cIns, cSub)))
+                  end)
+            in row (cur, prev, i + 1) end
+      in row (Array.tabulate (n + 1, fn j => j * ins), Array.array (n + 1, 0), 1) end
 
   fun levenshtein (s, t) = dpDistance {ins = 1, del = 1, sub = 1} (s, t)
   fun levenshteinWith costs (s, t) = dpDistance costs (s, t)
@@ -40,37 +45,37 @@ struct
   (* Optimal string alignment: Levenshtein + adjacent transposition, but each
      substring edited at most once (restricted). Not a true metric. *)
   fun optimalStringAlignment (s, t) =
-    let
-      val a = Vector.fromList (chars s)
-      val b = Vector.fromList (chars t)
-      val m = Vector.length a
-      val n = Vector.length b
-      val dp = Array2.array (m + 1, n + 1, 0)
-      fun set (i, j, v) = Array2.update (dp, i, j, v)
-      fun get (i, j) = Array2.sub (dp, i, j)
-      val () = List.app (fn i => set (i, 0, i)) (List.tabulate (m + 1, fn i => i))
-      val () = List.app (fn j => set (0, j, j)) (List.tabulate (n + 1, fn j => j))
-      val () =
-        List.app
-          (fn i =>
-             List.app
-               (fn j =>
+    if size t > size s then optimalStringAlignment (t, s)
+    else
+      let
+        val n = size t
+        (* rows i-2, i-1 and i *)
+        fun row (prev2, prev, cur, i) =
+          if i > size s then Array.sub (prev, n)
+          else
+            let
+              val c = String.sub (s, i - 1)
+              val () = Array.update (cur, 0, i)
+              val () =
+                for (1, n) (fn j =>
                   let
-                    val cost = if Vector.sub (a, i - 1) = Vector.sub (b, j - 1) then 0 else 1
-                    val del = get (i - 1, j) + 1
-                    val ins = get (i, j - 1) + 1
-                    val sub = get (i - 1, j - 1) + cost
+                    val cost = if c = String.sub (t, j - 1) then 0 else 1
+                    val del = Array.sub (prev, j) + 1
+                    val ins = Array.sub (cur, j - 1) + 1
+                    val sub = Array.sub (prev, j - 1) + cost
                     val base = Int.min (del, Int.min (ins, sub))
                     val withTrans =
                       if i > 1 andalso j > 1
-                         andalso Vector.sub (a, i - 1) = Vector.sub (b, j - 2)
-                         andalso Vector.sub (a, i - 2) = Vector.sub (b, j - 1)
-                      then Int.min (base, get (i - 2, j - 2) + 1)
+                         andalso c = String.sub (t, j - 2)
+                         andalso String.sub (s, i - 2) = String.sub (t, j - 1)
+                      then Int.min (base, Array.sub (prev2, j - 2) + 1)
                       else base
-                  in set (i, j, withTrans) end)
-               (List.tabulate (n, fn j => j + 1)))
-          (List.tabulate (m, fn i => i + 1))
-    in get (m, n) end
+                  in Array.update (cur, j, withTrans) end)
+            in row (prev, cur, prev2, i + 1) end
+      in
+        row (Array.array (n + 1, 0), Array.tabulate (n + 1, fn j => j),
+             Array.array (n + 1, 0), 1)
+      end
 
   val damerau = optimalStringAlignment
 
@@ -126,14 +131,15 @@ struct
     in get (m + 1, n + 1) end
 
   fun hamming (s, t) =
-    let
-      val a = chars s and b = chars t
-    in
-      if List.length a <> List.length b then raise Mismatch
-      else List.foldl (fn ((x, y), acc) => if x = y then acc else acc + 1) 0 (ListPair.zip (a, b))
-    end
+    if size s <> size t then raise Mismatch
+    else
+      let
+        fun loop (i, acc) =
+          if i >= size s then acc
+          else loop (i + 1, if String.sub (s, i) = String.sub (t, i) then acc else acc + 1)
+      in loop (0, 0) end
 
-  (* Longest common subsequence length via DP. *)
+  (* Full LCS table, which recovering the subsequence itself needs. *)
   fun lcsTable (s, t) =
     let
       val a = Vector.fromList (chars s)
@@ -156,8 +162,22 @@ struct
     in (a, b, m, n, get) end
 
   fun lcsLength (s, t) =
-    let val (_, _, m, n, get) = lcsTable (s, t)
-    in get (m, n) end
+    if size t > size s then lcsLength (t, s)
+    else
+      let
+        val n = size t
+        fun row (prev, cur, i) =
+          if i > size s then Array.sub (prev, n)
+          else
+            let
+              val c = String.sub (s, i - 1)
+              val () =
+                for (1, n) (fn j =>
+                  Array.update (cur, j,
+                    if c = String.sub (t, j - 1) then Array.sub (prev, j - 1) + 1
+                    else Int.max (Array.sub (prev, j), Array.sub (cur, j - 1))))
+            in row (cur, prev, i + 1) end
+      in row (Array.array (n + 1, 0), Array.array (n + 1, 0), 1) end
 
   fun lcs (s, t) =
     let
@@ -210,7 +230,8 @@ struct
 
   fun jaro (s, t) =
     let val { m, n, mCount, trans } = matches (s, t)
-    in if mCount = 0 then 0.0
+    in if m = 0 andalso n = 0 then 1.0
+       else if mCount = 0 then 0.0
        else (real mCount / real m + real mCount / real n + real (mCount - trans) / real mCount) / 3.0 end
 
   fun jaroWinkler (s, t) =

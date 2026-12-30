@@ -47,5 +47,55 @@ struct
     val () = checkRealTol 1E~3 "Martha/Marhta" (0.961, E.jaroWinkler ("Martha", "Marhta"))
     val () = checkRealTol 1E~3 "jaro Martha/Marhta" (0.944, E.jaro ("Martha", "Marhta"))
     val () = checkReal "identical=1" (1.0, E.jaro ("foo", "foo"))
+    val () = checkReal "jaro of two empties = 1" (1.0, E.jaro ("", ""))
+    val () = checkReal "jaroWinkler of two empties = 1" (1.0, E.jaroWinkler ("", ""))
+    val () = checkReal "jaro abc/empty = 0" (0.0, E.jaro ("abc", ""))
+    val () = checkReal "jaro empty/abc = 0" (0.0, E.jaro ("", "abc"))
+    val () = checkReal "jaroWinkler abc/empty = 0" (0.0, E.jaroWinkler ("abc", ""))
+
+    val () = section "distance-only functions agree with the plain recurrences"
+    (* every string of length 0..3 over {a,b,c} *)
+    val words =
+      let fun next ws = List.concat (List.map (fn w => [w ^ "a", w ^ "b", w ^ "c"]) ws)
+          val w1 = next [""] val w2 = next w1
+      in "" :: w1 @ w2 @ next w2 end
+    fun chr (s, i) = String.sub (s, i)
+    (* distance of the first i chars of s from the first j of t *)
+    fun lev (c as {ins, del, sub}) (s, t) =
+      let
+        fun d (0, j) = j * ins
+          | d (i, 0) = i * del
+          | d (i, j) =
+              Int.min (Int.min (d (i - 1, j) + del, d (i, j - 1) + ins),
+                       d (i - 1, j - 1)
+                       + (if chr (s, i - 1) = chr (t, j - 1) then 0 else sub))
+      in d (size s, size t) end
+    fun osa (s, t) =
+      let
+        fun d (0, j) = j
+          | d (i, 0) = i
+          | d (i, j) =
+              let
+                val base =
+                  Int.min (Int.min (d (i - 1, j) + 1, d (i, j - 1) + 1),
+                           d (i - 1, j - 1)
+                           + (if chr (s, i - 1) = chr (t, j - 1) then 0 else 1))
+              in
+                if i > 1 andalso j > 1 andalso chr (s, i - 1) = chr (t, j - 2)
+                   andalso chr (s, i - 2) = chr (t, j - 1)
+                then Int.min (base, d (i - 2, j - 2) + 1) else base
+              end
+      in d (size s, size t) end
+    fun agree f g =
+      List.all (fn s => List.all (fn t => f (s, t) = g (s, t)) words) words
+    val unit = {ins=1, del=1, sub=1}
+    val skewed = {ins=2, del=3, sub=4}
+    val () = check "levenshtein" (agree E.levenshtein (lev unit))
+    val () = check "levenshteinWith {ins=2,del=3,sub=4}"
+               (agree (E.levenshteinWith skewed) (lev skewed))
+    val () = check "optimalStringAlignment" (agree E.optimalStringAlignment osa)
+    val () = check "lcsLength = size of lcs" (agree E.lcsLength (size o E.lcs))
+    val () = checkInt "expensive del -> abc/'' = 6"
+               (6, E.levenshteinWith {ins=1,del=2,sub=1} ("abc", ""))
   in Harness.run () end
 end
